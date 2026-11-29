@@ -44,13 +44,18 @@ public class TransactionRepository {
      * one request can ever own a transaction_id, even if two arrive at the same time.
      * If another request has inserted the same id but not committed yet, PostgreSQL
      * makes this statement wait until that request finishes.
+     *
+     * created_at defaults to now() (when the DB transaction started) and completed_at
+     * is the current clock time. GREATEST(...) is needed because the wall clock can
+     * step backwards (NTP / VM time sync); without it, chk_transaction_time_order
+     * (completed_at >= created_at) failed once in a 50,000-transaction run.
      */
     public boolean insertIfAbsent(TransactionRequest request, String sourceAccountId,
                                   String destinationAccountId, TransactionStatus status) {
         int rows = jdbc.update("""
                 INSERT INTO transaction (transaction_id, type, amount, source_account_id,
                                          destination_account_id, channel, status, completed_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, clock_timestamp())
+                VALUES (?, ?, ?, ?, ?, ?, ?, GREATEST(clock_timestamp(), now()))
                 ON CONFLICT (transaction_id) DO NOTHING
                 """,
                 request.transactionId(),

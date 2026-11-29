@@ -104,12 +104,17 @@ A duplicate is answered with HTTP 409 and logged at WARN. It gets a `DUPLICATE_A
 - The summary line also adds `result`, `errorCategory`, `reason` and `durationMs`.
 - **Levels:** INFO for success, WARN for rejections and retries, ERROR for failures, DEBUG for lock steps.
 - Account numbers are masked to the last 4 characters (`*****0123`), and balances are never logged.
+- Real samples: [sample-logs.jsonl](sample-logs.jsonl).
 
 ## 7. Indexes
 
-Each index serves a known query. See [er-diagram.md](er-diagram.md#indexes-and-the-queries-they-serve). EXPLAIN ANALYZE evidence will be added in the performance phase.
+Each index serves a known query. See [er-diagram.md](er-diagram.md#indexes-and-the-queries-they-serve). The EXPLAIN ANALYZE evidence is in [sql-analysis.md](sql-analysis.md).
 
-## 8. Assumptions
+## 8. Bugs the 50,000-transaction run found
+
+- **The clock can go backwards.** `created_at` is `now()` (when the DB transaction started) and `completed_at` was `clock_timestamp()` (the wall clock). In the first benchmark one transaction out of 200,000 failed `chk_transaction_time_order`, because the Docker VM's clock was corrected backwards by 0.4 ms in the middle of it. The fix is `completed_at = GREATEST(clock_timestamp(), now())`. The constraint did its job: it turned a silent data error into a visible failure, and the transaction was rolled back and recorded as `FAILED / SYSTEM_ERROR` with no money moved.
+
+## 9. Assumptions
 
 - Currency is INR. Amounts must be > 0, have at most 2 decimals, and be at most 10,000,000.00 per transaction.
 - A deposit has only a destination account, and a withdrawal only a source account. A transfer needs two different accounts.

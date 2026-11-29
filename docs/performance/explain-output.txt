@@ -1,0 +1,267 @@
+VACUUM
+== Table sizes
+      table_name       | rows  
+-----------------------+-------
+ account               |  1500
+ customer              |   301
+ failed_transaction    |  5129
+ flyway_schema_history |     2
+ transaction           | 49001
+ transaction_audit     | 50000
+(6 rows)
+
+== Q1: idempotency lookup (TransactionRepository.findStatus)
+                                               QUERY PLAN                                                
+---------------------------------------------------------------------------------------------------------
+ Index Scan using uq_transaction_transaction_id on transaction (actual time=0.042..0.042 rows=0 loops=1)
+   Index Cond: ((transaction_id)::text = 'SIM-42-25000'::text)
+   Buffers: shared hit=3
+ Planning:
+   Buffers: shared hit=35
+ Planning Time: 11.185 ms
+ Execution Time: 0.088 ms
+(7 rows)
+
+== Q2: account lock (AccountRepository.findByIdForUpdate)
+                                       QUERY PLAN                                       
+----------------------------------------------------------------------------------------
+ LockRows (actual time=0.063..0.066 rows=1 loops=1)
+   Buffers: shared hit=5
+   ->  Index Scan using pk_account on account (actual time=0.049..0.050 rows=1 loops=1)
+         Index Cond: ((account_id)::text = 'ACC9000001'::text)
+         Buffers: shared hit=3
+ Planning:
+   Buffers: shared hit=23
+ Planning Time: 0.611 ms
+ Execution Time: 0.118 ms
+(9 rows)
+
+== Q3: report 3, daily amount by type
+                                                               QUERY PLAN                                                                
+-----------------------------------------------------------------------------------------------------------------------------------------
+ GroupAggregate (actual time=273.124..336.636 rows=3 loops=1)
+   Group Key: ((created_at)::date), type
+   Buffers: shared hit=741
+   ->  Sort (actual time=241.345..271.325 rows=43872 loops=1)
+         Sort Key: ((created_at)::date), type
+         Sort Method: quicksort  Memory: 3422kB
+         Buffers: shared hit=741
+         ->  Seq Scan on transaction (actual time=0.024..144.957 rows=43872 loops=1)
+               Filter: (((status)::text = 'SUCCESS'::text) AND (created_at >= (CURRENT_DATE - 7)) AND (created_at < (CURRENT_DATE + 1)))
+               Rows Removed by Filter: 5129
+               Buffers: shared hit=738
+ Planning:
+   Buffers: shared hit=65
+ Planning Time: 12.313 ms
+ Execution Time: 337.560 ms
+(15 rows)
+
+== Q3b: report 3 over a narrow time window
+                                                         QUERY PLAN                                                         
+----------------------------------------------------------------------------------------------------------------------------
+ GroupAggregate (actual time=3.164..3.981 rows=3 loops=1)
+   Group Key: ((created_at)::date), type
+   Buffers: shared hit=17
+   ->  Sort (actual time=2.756..2.991 rows=1782 loops=1)
+         Sort Key: ((created_at)::date), type
+         Sort Method: quicksort  Memory: 132kB
+         Buffers: shared hit=17
+         ->  Index Only Scan using idx_transaction_created_type on transaction (actual time=0.113..1.354 rows=1782 loops=1)
+               Index Cond: (created_at >= '2026-11-28 13:38:31.390358+00'::timestamp with time zone)
+               Filter: ((status)::text = 'SUCCESS'::text)
+               Rows Removed by Filter: 188
+               Heap Fetches: 0
+               Buffers: shared hit=17
+ Planning:
+   Buffers: shared hit=3
+ Planning Time: 0.330 ms
+ Execution Time: 4.276 ms
+(17 rows)
+
+== Q4: report 5, customer transaction history
+                                                                QUERY PLAN                                                                
+------------------------------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=112.261..112.308 rows=100 loops=1)
+   Buffers: shared hit=4946
+   CTE customer_accounts
+     ->  Index Scan using idx_account_customer_id on account account_1 (actual time=0.089..0.122 rows=5 loops=1)
+           Index Cond: (customer_id = $0)
+           Buffers: shared hit=10
+           InitPlan 1 (returns $0)
+             ->  Index Scan using pk_account on account (actual time=0.044..0.047 rows=1 loops=1)
+                   Index Cond: ((account_id)::text = 'ACC9000001'::text)
+                   Buffers: shared hit=3
+   ->  Sort (actual time=112.258..112.283 rows=100 loops=1)
+         Sort Key: t.created_at DESC, t.id DESC
+         Sort Method: top-N heapsort  Memory: 51kB
+         Buffers: shared hit=4946
+         ->  Hash Left Join (actual time=16.473..95.922 rows=7297 loops=1)
+               Hash Cond: ((t.transaction_id)::text = (f.transaction_id)::text)
+               Buffers: shared hit=4946
+               ->  Append (actual time=0.596..64.485 rows=7297 loops=1)
+                     Buffers: shared hit=4752
+                     ->  Nested Loop (actual time=0.595..31.825 rows=3676 loops=1)
+                           Buffers: shared hit=2391
+                           ->  CTE Scan on customer_accounts ca (actual time=0.092..0.136 rows=5 loops=1)
+                                 Buffers: shared hit=10
+                           ->  Bitmap Heap Scan on transaction t (actual time=0.530..5.893 rows=735 loops=5)
+                                 Recheck Cond: ((ca.account_id)::text = (source_account_id)::text)
+                                 Heap Blocks: exact=2340
+                                 Buffers: shared hit=2381
+                                 ->  Bitmap Index Scan on idx_transaction_source_created (actual time=0.440..0.440 rows=735 loops=5)
+                                       Index Cond: ((source_account_id)::text = (ca.account_id)::text)
+                                       Buffers: shared hit=41
+                     ->  Nested Loop (actual time=0.599..31.255 rows=3621 loops=1)
+                           Buffers: shared hit=2361
+                           ->  CTE Scan on customer_accounts ca_1 (actual time=0.001..0.010 rows=5 loops=1)
+                           ->  Bitmap Heap Scan on transaction t_1 (actual time=0.494..5.831 rows=724 loops=5)
+                                 Recheck Cond: ((ca_1.account_id)::text = (destination_account_id)::text)
+                                 Heap Blocks: exact=2325
+                                 Buffers: shared hit=2361
+                                 ->  Bitmap Index Scan on idx_transaction_destination_created (actual time=0.403..0.403 rows=724 loops=5)
+                                       Index Cond: ((destination_account_id)::text = (ca_1.account_id)::text)
+                                       Buffers: shared hit=36
+               ->  Hash (actual time=15.781..15.782 rows=5129 loops=1)
+                     Buckets: 8192  Batches: 1  Memory Usage: 473kB
+                     Buffers: shared hit=194
+                     ->  Seq Scan on failed_transaction f (actual time=0.016..2.031 rows=5129 loops=1)
+                           Buffers: shared hit=194
+ Planning:
+   Buffers: shared hit=63
+ Planning Time: 2.184 ms
+ Execution Time: 113.334 ms
+(49 rows)
+
+== Q5a: report 1 (first version: join, then aggregate)
+                                                               QUERY PLAN                                                                
+-----------------------------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=906.043..906.060 rows=10 loops=1)
+   Buffers: shared hit=1508, temp read=385 written=386
+   ->  Sort (actual time=906.040..906.054 rows=10 loops=1)
+         Sort Key: (sum("*SELECT* 1".amount)) DESC
+         Sort Method: top-N heapsort  Memory: 26kB
+         Buffers: shared hit=1508, temp read=385 written=386
+         ->  GroupAggregate (actual time=811.181..905.195 rows=490 loops=1)
+               Group Key: a.account_id, c.full_name
+               Buffers: shared hit=1508, temp read=385 written=386
+               ->  Sort (actual time=809.103..849.923 rows=60706 loops=1)
+                     Sort Key: a.account_id, c.full_name
+                     Sort Method: external merge  Disk: 3080kB
+                     Buffers: shared hit=1508, temp read=385 written=386
+                     ->  Hash Join (actual time=11.017..431.305 rows=60706 loops=1)
+                           Hash Cond: (a.customer_id = c.customer_id)
+                           Buffers: shared hit=1508
+                           ->  Hash Join (actual time=10.745..332.537 rows=60706 loops=1)
+                                 Hash Cond: (("*SELECT* 1".account_id)::text = (a.account_id)::text)
+                                 Buffers: shared hit=1504
+                                 ->  Append (actual time=0.012..193.861 rows=60706 loops=1)
+                                       Buffers: shared hit=1476
+                                       ->  Subquery Scan on "*SELECT* 1" (actual time=0.011..96.777 rows=29735 loops=1)
+                                             Buffers: shared hit=738
+                                             ->  Seq Scan on transaction (actual time=0.010..48.025 rows=29735 loops=1)
+                                                   Filter: ((source_account_id IS NOT NULL) AND ((status)::text = 'SUCCESS'::text))
+                                                   Rows Removed by Filter: 19266
+                                                   Buffers: shared hit=738
+                                       ->  Subquery Scan on "*SELECT* 2" (actual time=0.017..73.683 rows=30971 loops=1)
+                                             Buffers: shared hit=738
+                                             ->  Seq Scan on transaction transaction_1 (actual time=0.016..57.363 rows=30971 loops=1)
+                                                   Filter: ((destination_account_id IS NOT NULL) AND ((status)::text = 'SUCCESS'::text))
+                                                   Rows Removed by Filter: 18030
+                                                   Buffers: shared hit=738
+                                 ->  Hash (actual time=10.686..10.688 rows=1500 loops=1)
+                                       Buckets: 2048  Batches: 1  Memory Usage: 99kB
+                                       Buffers: shared hit=28
+                                       ->  Seq Scan on account a (actual time=0.010..9.744 rows=1500 loops=1)
+                                             Buffers: shared hit=28
+                           ->  Hash (actual time=0.247..0.248 rows=301 loops=1)
+                                 Buckets: 1024  Batches: 1  Memory Usage: 26kB
+                                 Buffers: shared hit=4
+                                 ->  Seq Scan on customer c (actual time=0.014..0.101 rows=301 loops=1)
+                                       Buffers: shared hit=4
+ Planning:
+   Buffers: shared hit=50
+ Planning Time: 1.887 ms
+ Execution Time: 908.082 ms
+(47 rows)
+
+== Q5b: report 1 (final version: aggregate, then join)
+                                                                  QUERY PLAN                                                                   
+-----------------------------------------------------------------------------------------------------------------------------------------------
+ Nested Loop (actual time=213.456..225.712 rows=10 loops=1)
+   Buffers: shared hit=1542
+   ->  Nested Loop (actual time=213.430..225.664 rows=10 loops=1)
+         Buffers: shared hit=1522
+         ->  Limit (actual time=213.340..225.446 rows=10 loops=1)
+               Buffers: shared hit=1492
+               ->  Sort (actual time=213.338..225.442 rows=10 loops=1)
+                     Sort Key: (sum(transaction.amount)) DESC
+                     Sort Method: top-N heapsort  Memory: 25kB
+                     Buffers: shared hit=1492
+                     ->  Finalize GroupAggregate (actual time=210.521..225.106 rows=490 loops=1)
+                           Group Key: transaction.source_account_id
+                           Buffers: shared hit=1492
+                           ->  Gather Merge (actual time=210.492..223.180 rows=980 loops=1)
+                                 Workers Planned: 2
+                                 Workers Launched: 2
+                                 Buffers: shared hit=1492
+                                 ->  Sort (actual time=109.661..109.715 rows=327 loops=3)
+                                       Sort Key: transaction.source_account_id
+                                       Sort Method: quicksort  Memory: 82kB
+                                       Buffers: shared hit=1492
+                                       Worker 0:  Sort Method: quicksort  Memory: 82kB
+                                       Worker 1:  Sort Method: quicksort  Memory: 25kB
+                                       ->  Partial HashAggregate (actual time=104.637..108.666 rows=327 loops=3)
+                                             Group Key: transaction.source_account_id
+                                             Batches: 1  Memory Usage: 313kB
+                                             Buffers: shared hit=1476
+                                             Worker 0:  Batches: 1  Memory Usage: 313kB
+                                             Worker 1:  Batches: 1  Memory Usage: 40kB
+                                             ->  Parallel Append (actual time=3.238..52.210 rows=20235 loops=3)
+                                                   Buffers: shared hit=1476
+                                                   ->  Seq Scan on transaction (actual time=0.099..58.259 rows=29735 loops=1)
+                                                         Filter: ((source_account_id IS NOT NULL) AND ((status)::text = 'SUCCESS'::text))
+                                                         Rows Removed by Filter: 19266
+                                                         Buffers: shared hit=738
+                                                   ->  Seq Scan on transaction transaction_1 (actual time=9.608..45.270 rows=30971 loops=1)
+                                                         Filter: ((destination_account_id IS NOT NULL) AND ((status)::text = 'SUCCESS'::text))
+                                                         Rows Removed by Filter: 18030
+                                                         Buffers: shared hit=738
+         ->  Index Scan using pk_account on account a (actual time=0.012..0.012 rows=1 loops=10)
+               Index Cond: ((account_id)::text = (transaction.source_account_id)::text)
+               Buffers: shared hit=30
+   ->  Index Scan using pk_customer on customer c (actual time=0.004..0.004 rows=1 loops=10)
+         Index Cond: (customer_id = a.customer_id)
+         Buffers: shared hit=20
+ Planning:
+   Buffers: shared hit=10
+ Planning Time: 1.631 ms
+ Execution Time: 226.507 ms
+(49 rows)
+
+== Q6: report 2, failures grouped by reason
+                                              QUERY PLAN                                               
+-------------------------------------------------------------------------------------------------------
+ Sort (actual time=96.379..96.385 rows=4 loops=1)
+   Sort Key: (count(*)) DESC
+   Sort Method: quicksort  Memory: 25kB
+   Buffers: shared hit=932
+   ->  HashAggregate (actual time=96.340..96.346 rows=4 loops=1)
+         Group Key: t.status, f.error_category
+         Batches: 1  Memory Usage: 24kB
+         Buffers: shared hit=932
+         ->  Hash Join (actual time=16.253..92.187 rows=5129 loops=1)
+               Hash Cond: ((t.transaction_id)::text = (f.transaction_id)::text)
+               Buffers: shared hit=932
+               ->  Seq Scan on transaction t (actual time=0.016..15.513 rows=49001 loops=1)
+                     Buffers: shared hit=738
+               ->  Hash (actual time=16.124..16.126 rows=5129 loops=1)
+                     Buckets: 8192  Batches: 1  Memory Usage: 388kB
+                     Buffers: shared hit=194
+                     ->  Seq Scan on failed_transaction f (actual time=0.012..2.995 rows=5129 loops=1)
+                           Buffers: shared hit=194
+ Planning:
+   Buffers: shared hit=23
+ Planning Time: 7.089 ms
+ Execution Time: 96.957 ms
+(22 rows)
+

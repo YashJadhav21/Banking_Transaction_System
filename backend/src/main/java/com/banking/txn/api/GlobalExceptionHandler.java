@@ -1,6 +1,7 @@
 package com.banking.txn.api;
 
 import com.banking.txn.exception.AccountNotFoundException;
+import com.banking.txn.simulation.SimulationAlreadyRunningException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -47,5 +48,10 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(AccountNotFoundException.class)
     public ProblemDetail handleAccountNotFound(AccountNotFoundException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.getMessage());
+    }
+
+    @ExceptionHandler(SimulationAlreadyRunningException.class)
+    public ProblemDetail handleSimulationRunning(SimulationAlreadyRunningException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
     }
 }

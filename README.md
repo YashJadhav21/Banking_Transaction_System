@@ -2,7 +2,7 @@
 
 A multi-threaded Java transaction engine for deposits, withdrawals and transfers that stays correct under concurrent load, never processes a transaction twice, and leaves a complete audit trail.
 
-> **Status:** work in progress. The transaction engine (deposit, withdrawal, transfer with locking, idempotency and failure recording) and REST API are done; the 50,000-transaction simulator is next. See [Roadmap](#roadmap).
+> **Status:** work in progress. The transaction engine, REST API, 50,000-transaction simulator with performance results, reporting SQL and EXPLAIN analysis are done; the React dashboard is next. See [Roadmap](#roadmap).
 
 ## Tech stack
 
@@ -80,8 +80,11 @@ Tests start their own throw-away PostgreSQL 16 container through Testcontainers,
 │   └── Dockerfile
 ├── db/
 │   ├── migration/            schema DDL (Flyway V1..V99)
-│   └── seed/                 deterministic demo data (Flyway V100+, runtime only)
-├── docs/                     ER diagram, design notes, performance results
+│   ├── seed/                 deterministic demo data (Flyway V100+, runtime only)
+│   ├── reports/              the five reporting queries
+│   └── explain/              EXPLAIN ANALYZE script
+├── docs/                     ER diagram, design note, SQL analysis, performance results
+├── scripts/                  run-benchmark.sh
 ├── docker-compose.yml
 └── .env.example
 ```
@@ -95,7 +98,7 @@ Highlights:
 
 - `CHECK (balance >= 0)` on accounts: the database itself refuses negative balances.
 - `UNIQUE (transaction_id)`: the idempotency key; duplicate requests can never move money twice.
-- Status model: `SUCCESS`, `REJECTED` (business rule refused it), `FAILED` (technical problem), plus a transient `PENDING`.
+- Status model: `SUCCESS`, `REJECTED` (business rule refused it), `FAILED` (technical problem). `PENDING` is allowed by the schema but reserved for a future asynchronous mode.
 - Indexes are justified by the reporting and history queries they serve.
 
 Demo seed: 200 customers, 1,000 accounts (`ACC000001`–`ACC001000`), every 50th account inactive.
@@ -109,6 +112,8 @@ All endpoints are also browsable in Swagger UI (`/swagger-ui.html`).
 | `POST` | `/api/transactions` | Process a deposit, withdrawal or transfer |
 | `GET` | `/api/transactions/{transactionId}` | Stored transaction with status and failure reason |
 | `GET` | `/api/accounts/{accountId}` | Account and current balance |
+| `POST` | `/api/simulations` | Run the workload simulator (see below). **Deletes all transaction history.** |
+| `GET` | `/api/simulations/latest` | Results of the most recent simulation |
 
 Example (same shape as the assignment's sample transaction):
 
@@ -130,6 +135,37 @@ curl -X POST http://localhost:8080/api/transactions \
 | 503 | `FAILED` - technical problem (lock conflict after retries, database error) |
 | 400 | Malformed request (missing field, invalid JSON) - not stored |
 
+## Workload simulation and performance
+
+The simulator sends a generated workload through the real engine using a bounded `ExecutorService` (a fixed pool of N worker threads):
+
+- **Same workload every time:** generated from a seed, so 1, 5, 10 and 20 workers process exactly the same 50,000 requests.
+- **Realistic mix:** deposits, withdrawals, transfers, 2% duplicate ids, 1% invalid amounts, 1% unknown accounts, inactive accounts, and 10 "hot" accounts that 20% of requests use (so threads really compete for locks).
+- **Reset before each run:** all transaction history is deleted; 500 simulation accounts (`ACC9000001`-`ACC9000500`, 100 customers) get ₹50,000 each again.
+- **Checked after each run:** every distinct id was recorded exactly once, and total money = starting total + deposits - withdrawals.
+
+```bash
+./scripts/run-benchmark.sh                                  # 50,000 x [1, 5, 10, 20] workers, ~12 minutes
+curl -X POST localhost:8080/api/simulations -H 'Content-Type: application/json'      -d '{"transactionCount":5000,"workerCounts":[1,10],"seed":7}'     # a quick custom run
+```
+
+Results and analysis: [docs/performance/README.md](docs/performance/README.md).
+
+## Reports and query analysis
+
+- [`db/reports/reports.sql`](db/reports/reports.sql): the five reports (top accounts by volume, failures by reason, daily amount by type, accounts with more than N transactions, customer history).
+- [`db/explain/explain.sql`](db/explain/explain.sql): `EXPLAIN ANALYZE` of the reports and of the two queries every transaction runs.
+- Output and observations: [docs/sql-analysis.md](docs/sql-analysis.md).
+
+```bash
+docker compose exec -T postgres psql -U banking -d banking -v customer_id=1 -f - < db/reports/reports.sql
+docker compose exec -T postgres psql -U banking -d banking -f - < db/explain/explain.sql
+```
+
+## Logs
+
+JSON, one object per line, with `transactionId`, `operation`, masked accounts, `thread_name`, `result`, `errorCategory` and `durationMs`. See real samples (success, every rejection type, a failure, simulation start and finish) in [docs/sample-logs.jsonl](docs/sample-logs.jsonl). Use the `dev` profile for plain-text logs.
+
 How it works - transaction boundaries, locking, idempotency, status mapping - is explained in the [design note](docs/design-note.md).
 
 ## Roadmap
@@ -139,12 +175,12 @@ How it works - transaction boundaries, locking, idempotency, status mapping - is
 - [x] Schema constraint tests (Testcontainers)
 - [x] Deposit / withdrawal / transfer service with validation and custom exceptions
 - [x] Pessimistic locking with deterministic lock order, idempotency, failure recording
-- [ ] Workload simulator (50,000+ transactions) with 1 / 5 / 10 / 20 workers
+- [x] Workload simulator (50,000+ transactions) with 1 / 5 / 10 / 20 workers
 - [x] Concurrency and duplicate tests (mandatory ₹10,000 scenario x50, opposite transfers, concurrent duplicates)
-- [ ] Rollback-on-failure test (fault injection mid-transfer)
+- [x] Rollback-on-failure test (fault injection mid-transfer)
 - [x] Structured JSON logging with MDC and account masking
-- [ ] Reporting SQL and EXPLAIN ANALYZE analysis
-- [ ] Performance results and analysis
+- [x] Reporting SQL and EXPLAIN ANALYZE analysis
+- [x] Performance results and analysis
 - [ ] React dashboard
 - [x] Design note (transaction boundaries, locking, idempotency)
 - [ ] Architecture diagram
