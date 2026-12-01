@@ -16,6 +16,6 @@ fi
 OUT="${OUT:-docs/performance/results.json}"
 
 echo "Running benchmark against $BASE_URL (this takes several minutes)..."
-curl -sS --fail-with-body -X POST "$BASE_URL/api/simulations" \
+curl -sS --fail-with-body -u "${BENCH_USER:-supervisor:Super@123}" -X POST "$BASE_URL/api/simulations" \
      -H 'Content-Type: application/json' -d "$BODY" -o "$OUT"
 echo "Saved results to $OUT"

@@ -37,3 +37,17 @@ management:
 springdoc:
   swagger-ui:
     path: /swagger-ui.html
+
+# Bank staff who can log in to the console. Passwords are BCrypt hashes.
+# Demo logins (documented in the README):  teller / Teller@123   supervisor / Super@123
+banking:
+  security:
+    users:
+      - username: teller
+        password: "{bcrypt}$2a$10$tmrse9cqKXpQzDFZBlLLMOSmJJDQO7gSWnjhV2pnWeWlxK.f0SXQ2"
+        display-name: Asha Verma
+        role: TELLER
+      - username: supervisor
+        password: "{bcrypt}$2a$10$S8t7Q2e4bQuuhKOaS/p2XO1meTtpHirpFKqdOE0iLxu1Inngulu8C"
+        display-name: Rahul Menon
+        role: SUPERVISOR

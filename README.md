@@ -2,7 +2,7 @@
 
 A multi-threaded Java transaction engine for deposits, withdrawals and transfers that stays correct under concurrent load, never processes a transaction twice, and leaves a complete audit trail.
 
-> **Status:** work in progress. The transaction engine, REST API, 50,000-transaction simulator with performance results, reporting SQL and EXPLAIN analysis are done; the React dashboard is next. See [Roadmap](#roadmap).
+> **Status:** work in progress. The transaction engine, REST API, 50,000-transaction simulator with performance results, reporting SQL and EXPLAIN analysis are done; the staff console (login, customers, accounts, statements, exceptions, reports) is done. See [Roadmap](#roadmap).
 
 ## Tech stack
 
@@ -16,7 +16,8 @@ A multi-threaded Java transaction engine for deposits, withdrawals and transfers
 | Logging | SLF4J + Logback, JSON output (logstash-logback-encoder), MDC context |
 | Testing | JUnit 5, AssertJ, Mockito, Testcontainers (real PostgreSQL) |
 | Extras | Spring Boot Actuator + Micrometer, OpenAPI / Swagger UI |
-| Frontend (planned) | React + Vite + TypeScript |
+| Frontend | React 18 + Vite + TypeScript, served by nginx |
+| Security | Spring Security, HTTP Basic, roles TELLER and SUPERVISOR |
 
 ## Quick start
 
@@ -30,6 +31,7 @@ This starts PostgreSQL, runs the schema migration and demo seed data, and starts
 
 | What | URL |
 |---|---|
+| Staff console | http://localhost:3000 |
 | Health | http://localhost:8080/actuator/health |
 | Swagger UI | http://localhost:8080/swagger-ui.html |
 | PostgreSQL | `localhost:5432`, database / user / password: `banking` |
@@ -78,6 +80,7 @@ Tests start their own throw-away PostgreSQL 16 container through Testcontainers,
 │   ├── src/main/resources/   application.yml, logback-spring.xml
 │   ├── src/test/java/...     unit + integration tests (Testcontainers)
 │   └── Dockerfile
+├── frontend/                 React staff console (Vite, nginx Dockerfile)
 ├── db/
 │   ├── migration/            schema DDL (Flyway V1..V99)
 │   ├── seed/                 deterministic demo data (Flyway V100+, runtime only)
@@ -114,6 +117,17 @@ All endpoints are also browsable in Swagger UI (`/swagger-ui.html`).
 | `GET` | `/api/accounts/{accountId}` | Account and current balance |
 | `POST` | `/api/simulations` | Run the workload simulator (see below). **Deletes all transaction history.** |
 | `GET` | `/api/simulations/latest` | Results of the most recent simulation |
+| `POST` | `/api/customers` | Register a customer |
+| `GET` | `/api/customers`, `/api/customers/{id}` | Customer search (paged) and profile |
+| `POST` | `/api/accounts` | Open an account, optional opening deposit |
+| `GET` | `/api/accounts`, `/api/accounts/{id}/transactions` | Account search (paged) and history |
+| `GET` | `/api/accounts/{id}/statement?from=&to=` | Statement with running balance (consistent snapshot) |
+| `PUT` | `/api/accounts/{id}/status` | Change status (supervisor only, reason required) |
+| `GET` | `/api/accounts/{id}/status-history` | Status change history |
+| `GET` | `/api/transactions` | Search with filters, paged |
+| `GET` | `/api/transactions/{id}/audit` | Audit trail of one transaction |
+| `GET` | `/api/reports/...` | `overview`, `daily-activity`, `channels`, `top-accounts`, `failures`, `daily-amounts`, `busy-accounts`, `customers/{id}/history` |
+| `GET` | `/api/auth/me` | The logged-in staff member |
 
 Example (same shape as the assignment's sample transaction):
 
@@ -134,6 +148,28 @@ curl -X POST http://localhost:8080/api/transactions \
 | 422 | `REJECTED` - business rule (invalid amount, unknown/inactive account, insufficient balance) |
 | 503 | `FAILED` - technical problem (lock conflict after retries, database error) |
 | 400 | Malformed request (missing field, invalid JSON) - not stored |
+
+## Staff console
+
+A browser console for bank staff, served by nginx at http://localhost:3000 (React 18 + Vite + TypeScript). It talks to the same REST API; there is no simulator in the UI (load tests are backend-only).
+
+| Login | Password | Role |
+|---|---|---|
+| `teller` | `Teller@123` | Teller: customers, accounts, transactions, reports |
+| `supervisor` | `Super@123` | Supervisor: everything a teller can do, plus change account status and run simulations |
+
+Modules (top bar):
+
+- **Dashboard** - today's figures, 30-day activity, outcomes, channels, latest transactions, exceptions by reason.
+- **Customers** - search, register, customer profile (accounts and recent transactions).
+- **Accounts** - search, open account with optional opening deposit, account page with recent transactions, statement (opening / closing balance, running balance, print and CSV) and status history. A supervisor can set ACTIVE / INACTIVE / CLOSED with a recorded reason.
+- **Transactions** - deposit, withdrawal and transfer forms with account look-up, confirmation and printable receipt; enquiry with filters; detail page with the audit trail.
+- **Exceptions** - rejected and failed transactions by reason, with a filtered list.
+- **Reports** - the five reports with parameters, charts and CSV export.
+
+Authentication is Spring Security HTTP Basic with in-memory users (see `banking.security` in `application.yml`). Health checks and Swagger are public.
+
+Development mode: `cd frontend && npm install && npm run dev` (port 5173, proxies to the backend on 8080). Tests: `npm test`.
 
 ## Workload simulation and performance
 
@@ -181,6 +217,6 @@ How it works - transaction boundaries, locking, idempotency, status mapping - is
 - [x] Structured JSON logging with MDC and account masking
 - [x] Reporting SQL and EXPLAIN ANALYZE analysis
 - [x] Performance results and analysis
-- [ ] React dashboard
+- [x] React staff console with login and roles
 - [x] Design note (transaction boundaries, locking, idempotency)
 - [ ] Architecture diagram

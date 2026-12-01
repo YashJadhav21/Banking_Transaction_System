@@ -49,6 +49,25 @@ public class AccountRepository {
         return Boolean.TRUE.equals(exists);
     }
 
+    /**
+     * Opens a new, ACTIVE account with a zero balance and returns its number,
+     * e.g. ACC001001. The number comes from account_number_seq (see V2 migration).
+     * Money only ever enters an account through the transaction engine.
+     */
+    public String create(long customerId, String accountType) {
+        return jdbc.queryForObject("""
+                INSERT INTO account (account_id, customer_id, account_type, balance, status)
+                VALUES ('ACC' || lpad(nextval('account_number_seq')::text, 6, '0'), ?, ?, 0, 'ACTIVE')
+                RETURNING account_id
+                """, String.class, customerId, accountType);
+    }
+
+    /** Caller must hold the row lock (findByIdForUpdate) so no transaction is in flight on it. */
+    public void updateStatus(String accountId, AccountStatus status) {
+        jdbc.update("UPDATE account SET status = ?, updated_at = now() WHERE account_id = ?",
+                status.name(), accountId);
+    }
+
     /** Adds money and returns the new balance. Caller must hold the row lock. */
     public BigDecimal credit(String accountId, BigDecimal amount) {
         return jdbc.queryForObject(

@@ -1,8 +1,8 @@
 # One-command setup:  docker compose up --build
 #   PostgreSQL -> localhost:${POSTGRES_PORT:-5432}
 #   Backend    -> http://localhost:${BACKEND_PORT:-8080}  (Swagger UI: /swagger-ui.html)
+#   Dashboard  -> http://localhost:${FRONTEND_PORT:-3000}
 # Values can be overridden in a .env file (see .env.example).
-# The frontend service will be added once the UI exists.
 
 services:
   postgres:
@@ -36,6 +36,15 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: frontend
+    ports:
+      - "${FRONTEND_PORT:-3000}:80"
+    depends_on:
+      - backend
     restart: unless-stopped
 
 volumes:

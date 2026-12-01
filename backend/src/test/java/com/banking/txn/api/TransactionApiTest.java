@@ -4,6 +4,7 @@ import com.banking.txn.IntegrationTest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -14,6 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** The REST API: request/response format and HTTP status codes. */
+@WithMockUser // every API call needs a logged-in staff user; SecurityTest covers the login itself
 class TransactionApiTest extends IntegrationTest {
 
     @Autowired

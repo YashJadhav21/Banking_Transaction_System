@@ -23,9 +23,16 @@ public final class LogContext {
         putIfPresent("destinationAccount", mask(request.destinationAccount()));
     }
 
-    /** Must be called when processing ends: pool threads are reused for the next transaction. */
+    /**
+     * Must be called when processing ends: pool threads are reused for the next transaction.
+     * Removes only the keys added by put(), so request-level fields (e.g. the logged-in
+     * "user" set by CurrentUserLogFilter) stay for the rest of the request.
+     */
     public static void clear() {
-        MDC.clear();
+        MDC.remove("transactionId");
+        MDC.remove("operation");
+        MDC.remove("sourceAccount");
+        MDC.remove("destinationAccount");
     }
 
     /** "ACC000123" becomes "*****0123". */
