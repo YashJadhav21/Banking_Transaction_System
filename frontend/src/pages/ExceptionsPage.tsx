@@ -1,5 +1,6 @@
 import { useSearchParams } from 'react-router-dom';
 import { reports } from '../api';
+import { useAuth } from '../auth';
 import { ErrorMessage } from '../components/Feedback';
 import { PageHeader } from '../components/PageHeader';
 import { Panel } from '../components/Panel';
@@ -25,7 +26,10 @@ const GUIDANCE: Record<string, string> = {
 export function ExceptionsPage() {
   const [params, setParams] = useSearchParams();
   const selected = params.get('category') ?? '';
-  const failures = useApi(() => reports.failures(), []);
+  const { user } = useAuth();
+  const isSupervisor = user?.role === 'SUPERVISOR';
+  // The summary cards use report 2 (supervisors only). Tellers filter the list by reason instead.
+  const failures = useApi(() => (isSupervisor ? reports.failures() : Promise.resolve(null)), [isSupervisor]);
 
   // The report groups by (status, reason); one card per reason adds the groups together.
   const byCategory = ERROR_CATEGORIES.map((category) => {
@@ -49,7 +53,7 @@ export function ExceptionsPage() {
         title="Exception queue"
         description="Rejected and failed transactions with their reasons. No money moved for any of them."
         breadcrumb={[{ label: 'Exceptions' }]}
-        actions={<button onClick={failures.reload}>Refresh</button>}
+        actions={isSupervisor ? <button onClick={failures.reload}>Refresh</button> : undefined}
       />
 
       {failures.error && <ErrorMessage error={failures.error} onRetry={failures.reload} />}

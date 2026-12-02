@@ -9,7 +9,9 @@ import { MODULES, moduleFor } from '../navigation';
  */
 export function AppShell() {
   const { pathname, search } = useLocation();
+  const { user } = useAuth();
   const active = moduleFor(pathname);
+  const visibleModules = MODULES.filter((m) => !m.supervisorOnly || user?.role === 'SUPERVISOR');
 
   return (
     <>
@@ -23,7 +25,7 @@ export function AppShell() {
         </Link>
 
         <nav className="module-tabs" aria-label="Modules">
-          {MODULES.map((module) => (
+          {visibleModules.map((module) => (
             <Link key={module.label} to={module.to} className={module === active ? 'active' : ''}>
               {module.label}
             </Link>

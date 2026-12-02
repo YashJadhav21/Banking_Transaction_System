@@ -2,7 +2,9 @@
 
 A multi-threaded Java transaction engine for deposits, withdrawals and transfers that stays correct under concurrent load, never processes a transaction twice, and leaves a complete audit trail.
 
-> **Status:** work in progress. The transaction engine, REST API, 50,000-transaction simulator with performance results, reporting SQL and EXPLAIN analysis are done; the staff console (login, customers, accounts, statements, exceptions, reports) is done. See [Roadmap](#roadmap).
+> **Status:** complete. The transaction engine, 50,000-transaction simulator with performance analysis, reporting SQL with EXPLAIN plans, staff console, tests and documentation are all in place.
+
+**Documentation:** [Architecture](docs/architecture.md) · [ER diagram](docs/er-diagram.md) · [Design note](docs/design-note.md) · [SQL analysis](docs/sql-analysis.md) · [Performance results](docs/performance/README.md) · [Sample logs](docs/sample-logs.jsonl)
 
 ## Tech stack
 
@@ -27,7 +29,9 @@ A multi-threaded Java transaction engine for deposits, withdrawals and transfers
 docker compose up --build
 ```
 
-This starts PostgreSQL, runs the schema migration and demo seed data, and starts the backend.
+This starts PostgreSQL, runs the schema migrations and demo seed data, and starts the backend and the staff console. The first build takes a few minutes; the backend is ready when http://localhost:8080/actuator/health shows `UP`.
+
+Log in to the console with `teller` / `Teller@123` or `supervisor` / `Super@123`. API calls need the same credentials (HTTP Basic).
 
 | What | URL |
 |---|---|
@@ -94,17 +98,18 @@ Tests start their own throw-away PostgreSQL 16 container through Testcontainers,
 
 ## Database
 
-Five tables: `customer`, `account`, `transaction`, `transaction_audit`, `failed_transaction`.
-See the [ER diagram and constraint/index rationale](docs/er-diagram.md) and the DDL in [`db/migration/V1__create_schema.sql`](db/migration/V1__create_schema.sql).
+Six tables: `customer`, `account`, `transaction`, `transaction_audit`, `failed_transaction`, `account_status_history`.
+See the [ER diagram and constraint/index rationale](docs/er-diagram.md) and the DDL in [`db/migration/`](db/migration/) (`V1` schema, `V2` account operations, `V3` UPI channel).
 
 Highlights:
 
 - `CHECK (balance >= 0)` on accounts: the database itself refuses negative balances.
 - `UNIQUE (transaction_id)`: the idempotency key; duplicate requests can never move money twice.
 - Status model: `SUCCESS`, `REJECTED` (business rule refused it), `FAILED` (technical problem). `PENDING` is allowed by the schema but reserved for a future asynchronous mode.
+- Channels: `ATM`, `INTERNET` (net banking), `MOBILE`, `UPI` and `BRANCH`, enforced by a CHECK constraint.
 - Indexes are justified by the reporting and history queries they serve.
 
-Demo seed: 200 customers, 1,000 accounts (`ACC000001`–`ACC001000`), every 50th account inactive.
+Demo seed ([`db/seed/`](db/seed/), loaded at runtime only, never in tests): 200 customers, 1,000 accounts (`ACC000001`–`ACC001000`, every 50th inactive) and 6,000 deterministic transactions over the last 90 days, including rejected and failed ones, so the console and reports have data from the first start.
 
 ## API
 
@@ -126,7 +131,8 @@ All endpoints are also browsable in Swagger UI (`/swagger-ui.html`).
 | `GET` | `/api/accounts/{id}/status-history` | Status change history |
 | `GET` | `/api/transactions` | Search with filters, paged |
 | `GET` | `/api/transactions/{id}/audit` | Audit trail of one transaction |
-| `GET` | `/api/reports/...` | `overview`, `daily-activity`, `channels`, `top-accounts`, `failures`, `daily-amounts`, `busy-accounts`, `customers/{id}/history` |
+| `GET` | `/api/reports/overview`, `daily-activity`, `channels` | Dashboard figures (any staff member) |
+| `GET` | `/api/reports/top-accounts`, `failures`, `daily-amounts`, `busy-accounts`, `customers/{id}/history` | The five management reports (**supervisor only**, a teller gets 403) |
 | `GET` | `/api/auth/me` | The logged-in staff member |
 
 Example (same shape as the assignment's sample transaction):
@@ -155,17 +161,17 @@ A browser console for bank staff, served by nginx at http://localhost:3000 (Reac
 
 | Login | Password | Role |
 |---|---|---|
-| `teller` | `Teller@123` | Teller: customers, accounts, transactions, reports |
-| `supervisor` | `Super@123` | Supervisor: everything a teller can do, plus change account status and run simulations |
+| `teller` | `Teller@123` | Teller: customers, accounts, transactions, exception queue |
+| `supervisor` | `Super@123` | Supervisor (branch manager): everything a teller can do, plus the five management reports, changing account status and running simulations |
 
 Modules (top bar):
 
-- **Dashboard** - today's figures, 30-day activity, outcomes, channels, latest transactions, exceptions by reason.
-- **Customers** - search, register, customer profile (accounts and recent transactions).
+- **Dashboard** - today's figures, 30-day activity, outcomes, channels, latest transactions, and (supervisor) exceptions by reason.
+- **Customers** - search, register, customer profile (accounts; for a supervisor also recent transactions across accounts).
 - **Accounts** - search, open account with optional opening deposit, account page with recent transactions, statement (opening / closing balance, running balance, print and CSV) and status history. A supervisor can set ACTIVE / INACTIVE / CLOSED with a recorded reason.
-- **Transactions** - deposit, withdrawal and transfer forms with account look-up, confirmation and printable receipt; enquiry with filters; detail page with the audit trail.
-- **Exceptions** - rejected and failed transactions by reason, with a filtered list.
-- **Reports** - the five reports with parameters, charts and CSV export.
+- **Transactions** - deposit, withdrawal and transfer forms with account look-up, a validation gate (account exists, account active, valid amount within the ₹1 crore limit, sufficient balance) before the confirmation step, and a printable receipt; channel Branch, ATM, Internet banking, Mobile banking or UPI; enquiry with filters; detail page with the audit trail. The server repeats every check under a row lock, so the gate is a convenience, not the safety mechanism.
+- **Exceptions** - rejected and failed transactions with a reason filter and guidance per reason; a supervisor also sees the count per reason.
+- **Reports** (supervisor only) - the management panel with the five reports: top 10 accounts by volume, failures by reason, daily amount by type, accounts with more than N transactions, and a customer's complete history; with parameters, charts and CSV export. The server enforces the role, not just the menu.
 
 Authentication is Spring Security HTTP Basic with in-memory users (see `banking.security` in `application.yml`). Health checks and Swagger are public.
 
@@ -182,7 +188,7 @@ The simulator sends a generated workload through the real engine using a bounded
 
 ```bash
 ./scripts/run-benchmark.sh                                  # 50,000 x [1, 5, 10, 20] workers, ~12 minutes
-curl -X POST localhost:8080/api/simulations -H 'Content-Type: application/json'      -d '{"transactionCount":5000,"workerCounts":[1,10],"seed":7}'     # a quick custom run
+curl -u supervisor:Super@123 -X POST localhost:8080/api/simulations -H 'Content-Type: application/json'      -d '{"transactionCount":5000,"workerCounts":[1,10],"seed":7}'     # a quick custom run
 ```
 
 Results and analysis: [docs/performance/README.md](docs/performance/README.md).
@@ -204,6 +210,49 @@ JSON, one object per line, with `transactionId`, `operation`, masked accounts, `
 
 How it works - transaction boundaries, locking, idempotency, status mapping - is explained in the [design note](docs/design-note.md).
 
+## Demonstrating the acceptance criteria
+
+With the stack running (`docker compose up --build`):
+
+| Acceptance criterion | How to see it |
+|---|---|
+| No balance corruption under concurrency | `ConcurrencyTest.oppositeTransfersDoNotDeadlockAndConserveMoney` and `manyConcurrentWithdrawalsNeverOverdraw`; the simulator checks after every run that total money is conserved (`moneyConserved` in [`results.json`](docs/performance/results.json)). |
+| No successful withdrawal leaves a negative balance | `ConcurrencyTest.onlyOneOfTwoConcurrentWithdrawalsSucceeds` (the ₹10,000 scenario, repeated 50 times), plus `CHECK (balance >= 0)` in the schema (`SchemaConstraintsTest`). |
+| Duplicate IDs cause no duplicate financial impact | `ConcurrencyTest.concurrentDuplicatesMoveMoneyOnlyOnce`; or by hand, post the same request twice (below): the second answer is `409 DUPLICATE_TRANSACTION` and the balance changes once. |
+| Failures have status, reason and traceable logs | Console → **Exceptions**; any transaction's detail page shows its audit trail. Every log line carries `transactionId`, accounts, thread, user, result, duration and error category ([sample](docs/sample-logs.jsonl)). `RollbackTest` shows a failure mid-transfer leaves no partial update. |
+| Setup from the README | This section. |
+
+Try it by hand:
+
+```bash
+# deposit ₹500 into ACC000002 (run it twice: the second call returns 409 and moves no money)
+curl -u teller:Teller@123 -H 'Content-Type: application/json' -X POST http://localhost:8080/api/transactions      -d '{"transactionId":"DEMO-REVIEW-1","type":"DEPOSIT","destinationAccount":"ACC000002","amount":500,"channel":"BRANCH"}'
+
+# the stored outcome and its audit trail
+curl -u teller:Teller@123 http://localhost:8080/api/transactions/DEMO-REVIEW-1
+curl -u teller:Teller@123 http://localhost:8080/api/transactions/DEMO-REVIEW-1/audit
+
+# overdraft attempt: 422 REJECTED, INSUFFICIENT_BALANCE
+curl -u teller:Teller@123 -H 'Content-Type: application/json' -X POST http://localhost:8080/api/transactions      -d '{"transactionId":"DEMO-REVIEW-2","type":"WITHDRAWAL","sourceAccount":"ACC000002","amount":9999999,"channel":"ATM"}'
+
+# the full benchmark: 50,000 transactions with 1, 5, 10 and 20 workers (supervisor only, about 12 minutes, resets transaction history)
+./scripts/run-benchmark.sh
+```
+
+The same flows are available in the console: **Transactions → Fund transfer** (confirmation, receipt), **Accounts → account → Account statement**, **Exceptions**, and (as `supervisor`) **Reports**.
+
+## Assumptions
+
+- Currency is INR. An amount must be greater than 0, have at most 2 decimals, and be at most 10,000,000.00 per transaction.
+- A deposit has only a destination account, and a withdrawal only a source account. A transfer needs two different accounts.
+- Processing is synchronous: the caller gets the final outcome (`SUCCESS`, `REJECTED` or `FAILED`) in the response.
+- The client supplies `transactionId` and it is the idempotency key. Re-sending the same id is always safe: the console keeps the same reference when re-posting after a network error.
+- Only `ACTIVE` accounts can send or receive money. Closing an account needs a zero balance and is permanent.
+- Staff users are fixed demo users in `application.yml` (bcrypt hashes). A real bank would use its identity provider; HTTP Basic is acceptable here because the API is stateless.
+- One branch and one currency; no interest, fees, overdrafts or holds.
+
+More detail on each design decision: [design note](docs/design-note.md).
+
 ## Roadmap
 
 - [x] Project scaffold, Docker Compose, Maven wrapper
@@ -219,4 +268,4 @@ How it works - transaction boundaries, locking, idempotency, status mapping - is
 - [x] Performance results and analysis
 - [x] React staff console with login and roles
 - [x] Design note (transaction boundaries, locking, idempotency)
-- [ ] Architecture diagram
+- [x] Architecture diagram

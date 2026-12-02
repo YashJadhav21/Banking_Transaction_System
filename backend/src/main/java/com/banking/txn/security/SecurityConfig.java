@@ -27,6 +27,10 @@ import java.util.List;
  *   cookies, and a browser never adds an Authorization header to a request on its own.
  * - A 401 is returned without the "WWW-Authenticate" header, so the browser does not
  *   pop up its own login box; the dashboard shows its login page instead.
+ * - Roles: TELLER posts transactions and serves customers. SUPERVISOR (the branch
+ *   manager) can also freeze/reactivate accounts, run the simulator and open the
+ *   five management reports. The rules are enforced here, on the server; the
+ *   dashboard only hides what the user may not open.
  */
 @Configuration
 @EnableConfigurationProperties(StaffUsersProperties.class)
@@ -45,6 +49,11 @@ public class SecurityConfig {
                         // supervisor only
                         .requestMatchers(HttpMethod.PUT, "/api/accounts/*/status").hasRole("SUPERVISOR")
                         .requestMatchers("/api/simulations/**").hasRole("SUPERVISOR")
+                        // The dashboard tiles and charts are for every staff member...
+                        .requestMatchers(HttpMethod.GET, "/api/reports/overview", "/api/reports/daily-activity",
+                                "/api/reports/channels").authenticated()
+                        // ...but the five management reports are for supervisors (managers) only.
+                        .requestMatchers("/api/reports/**").hasRole("SUPERVISOR")
                         // everything else: any logged-in staff member
                         .anyRequest().authenticated());
         return http.build();

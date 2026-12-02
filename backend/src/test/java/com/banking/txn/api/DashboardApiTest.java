@@ -102,6 +102,7 @@ class DashboardApiTest extends IntegrationTest {
     }
 
     @Test
+    @WithMockUser(roles = "SUPERVISOR") // the five reports are for supervisors only
     void reportsMatchTheData() throws Exception {
         mvc.perform(get("/api/reports/overview"))
                 .andExpect(jsonPath("$.accounts").value(3))
@@ -130,6 +131,7 @@ class DashboardApiTest extends IntegrationTest {
     }
 
     @Test
+    @WithMockUser(roles = "SUPERVISOR") // report 5 is for supervisors only
     void customerHistoryAndSearch() throws Exception {
         Long customerId = jdbc.queryForObject(
                 "SELECT customer_id FROM account WHERE account_id = 'ACC1000001'", Long.class);

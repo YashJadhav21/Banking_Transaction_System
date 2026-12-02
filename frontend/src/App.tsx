@@ -1,5 +1,5 @@
 import { Link, Navigate, Route, Routes } from 'react-router-dom';
-import { RequireLogin } from './auth';
+import { RequireLogin, RequireSupervisor } from './auth';
 import { AppShell } from './components/AppShell';
 import { PageHeader } from './components/PageHeader';
 import { AccountListPage } from './pages/accounts/AccountListPage';
@@ -16,7 +16,7 @@ import { PostTransactionPage } from './pages/transactions/PostTransactionPage';
 import { TransactionDetailPage } from './pages/transactions/TransactionDetailPage';
 import { TransactionEnquiryPage } from './pages/transactions/TransactionEnquiryPage';
 
-/** Every page and its URL. Everything except /login needs a logged-in staff member. */
+/** Every page and its URL. Everything except /login needs a logged-in staff member; reports need a supervisor. */
 export function App() {
   return (
     <Routes>
@@ -34,7 +34,7 @@ export function App() {
         <Route path="/transactions/:transactionId" element={<TransactionDetailPage />} />
         <Route path="/exceptions" element={<ExceptionsPage />} />
         <Route path="/reports" element={<Navigate to="/reports/top-accounts" replace />} />
-        <Route path="/reports/:report" element={<ReportPage />} />
+        <Route path="/reports/:report" element={<RequireSupervisor><ReportPage /></RequireSupervisor>} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

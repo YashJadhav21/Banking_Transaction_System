@@ -36,6 +36,21 @@ export function formatCode(code: string | null | undefined): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** How each channel code is shown. formatCode would print "Atm" and "Upi". */
+const CHANNEL_LABELS: Record<string, string> = {
+  BRANCH: 'Branch',
+  ATM: 'ATM',
+  INTERNET: 'Internet banking',
+  MOBILE: 'Mobile banking',
+  UPI: 'UPI',
+};
+
+/** "INTERNET" -> "Internet banking". Unknown codes fall back to formatCode. */
+export function formatChannel(code: string | null | undefined): string {
+  if (!code) return '—';
+  return CHANNEL_LABELS[code] ?? formatCode(code);
+}
+
 /** Today's date as yyyy-MM-dd in the browser's time zone (for date inputs). */
 export function isoDate(date: Date): string {
   const month = String(date.getMonth() + 1).padStart(2, '0');

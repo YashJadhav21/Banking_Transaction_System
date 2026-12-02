@@ -1,7 +1,7 @@
 import {
   Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts';
-import { formatCode, formatDate, formatMoney, formatNumber } from '../format';
+import { formatChannel, formatDate, formatMoney, formatNumber } from '../format';
 import type { ChannelActivity, DayActivity } from '../types';
 
 // One restrained palette for every chart: navy shades for volume, muted status colours for outcomes.
@@ -82,7 +82,7 @@ export function OutcomeChart({ succeeded, rejected, failed }: { succeeded: numbe
 
 /** Transactions per channel as horizontal bars. */
 export function ChannelChart({ data }: { data: ChannelActivity[] }) {
-  const rows = data.map((d) => ({ ...d, label: formatCode(d.channel) }));
+  const rows = data.map((d) => ({ ...d, label: formatChannel(d.channel) }));
   return (
     <ResponsiveContainer width="100%" height={Math.max(120, rows.length * 42)}>
       <BarChart data={rows} layout="vertical" margin={{ top: 0, right: 16, bottom: 0, left: 8 }}>

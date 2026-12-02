@@ -9,6 +9,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -91,6 +92,30 @@ class TransactionApiTest extends IntegrationTest {
                 .andExpect(jsonPath("$.status").value("REJECTED"))
                 .andExpect(jsonPath("$.errorCategory").value("INSUFFICIENT_BALANCE"))
                 .andExpect(jsonPath("$.failureReason").exists());
+    }
+
+    @Test
+    void everyChannelIsAcceptedAndStored() throws Exception {
+        String[] channels = {"ATM", "INTERNET", "MOBILE", "UPI", "BRANCH"};
+        for (String channel : channels) {
+            submit("""
+                    { "transactionId": "TXN-%s", "destinationAccount": "ACC2004", "amount": 1.00,
+                      "type": "DEPOSIT", "channel": "%s" }
+                    """.formatted(channel, channel))
+                    .andExpect(status().isOk());
+            // The database CHECK constraint accepted the value too.
+            assertThat(count("SELECT count(*) FROM transaction WHERE transaction_id = ? AND channel = ?",
+                    "TXN-" + channel, channel)).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void unknownChannelReturns400() throws Exception {
+        submit("""
+                { "transactionId": "TXN-5", "destinationAccount": "ACC2004", "amount": 1.00,
+                  "type": "DEPOSIT", "channel": "FAX" }
+                """)
+                .andExpect(status().isBadRequest());
     }
 
     @Test

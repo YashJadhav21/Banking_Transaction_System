@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { csvCell, toCsv } from './csv';
-import { amountInWords, formatCode, formatDate, formatMoney, initials, isoDate, newTransactionId } from './format';
+import { amountInWords, formatChannel, formatCode, formatDate, formatMoney, initials, isoDate, newTransactionId } from './format';
 
 describe('formatMoney', () => {
   it('uses rupees with Indian digit grouping', () => {
@@ -16,6 +16,15 @@ describe('formatCode', () => {
   it('turns enum codes into words', () => {
     expect(formatCode('INSUFFICIENT_BALANCE')).toBe('Insufficient balance');
     expect(formatCode(null)).toBe('—');
+  });
+});
+
+describe('formatChannel', () => {
+  it('keeps acronyms and names the banking channels', () => {
+    expect(formatChannel('ATM')).toBe('ATM');
+    expect(formatChannel('UPI')).toBe('UPI');
+    expect(formatChannel('INTERNET')).toBe('Internet banking');
+    expect(formatChannel(null)).toBe('—');
   });
 });
 

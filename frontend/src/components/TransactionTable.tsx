@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom';
-import { formatCode, formatDateTime, formatMoney } from '../format';
+import { formatChannel, formatCode, formatDateTime, formatMoney } from '../format';
 import type { TransactionDetails } from '../types';
 import { DataTable, type Column } from './DataTable';
 import { StatusBadge } from './StatusBadge';
@@ -8,7 +8,7 @@ const COLUMNS: Column<TransactionDetails>[] = [
   { header: 'Date / time', cell: (t) => formatDateTime(t.createdAt) },
   { header: 'Reference', cell: (t) => <span className="mono">{t.transactionId}</span> },
   { header: 'Type', cell: (t) => formatCode(t.type) },
-  { header: 'Channel', cell: (t) => formatCode(t.channel) },
+  { header: 'Channel', cell: (t) => formatChannel(t.channel) },
   { header: 'From account', cell: (t) => <span className="mono">{t.sourceAccount ?? '—'}</span> },
   { header: 'To account', cell: (t) => <span className="mono">{t.destinationAccount ?? '—'}</span> },
   { header: 'Amount', numeric: true, cell: (t) => formatMoney(t.amount) },

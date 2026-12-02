@@ -76,6 +76,32 @@ class SecurityTest extends IntegrationTest {
     }
 
     @Test
+    void onlySupervisorMayOpenTheFiveReports() throws Exception {
+        String[] reports = {
+                "/api/reports/top-accounts",
+                "/api/reports/failures",
+                "/api/reports/daily-amounts",
+                "/api/reports/busy-accounts",
+                "/api/reports/customers/1/history",
+        };
+        for (String report : reports) {
+            mvc.perform(get(report).with(httpBasic("teller", "Teller@123")))
+                    .andExpect(status().isForbidden());
+            mvc.perform(get(report).with(httpBasic("supervisor", "Super@123")))
+                    .andExpect(status().isOk());
+        }
+    }
+
+    @Test
+    void tellerStillSeesTheDashboardFigures() throws Exception {
+        String[] dashboard = {"/api/reports/overview", "/api/reports/daily-activity", "/api/reports/channels"};
+        for (String endpoint : dashboard) {
+            mvc.perform(get(endpoint).with(httpBasic("teller", "Teller@123")))
+                    .andExpect(status().isOk());
+        }
+    }
+
+    @Test
     void onlySupervisorMayRunTheSimulator() throws Exception {
         mvc.perform(get("/api/simulations/latest").with(httpBasic("teller", "Teller@123")))
                 .andExpect(status().isForbidden());

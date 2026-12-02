@@ -5,7 +5,7 @@ import { ErrorMessage, Loading, Message } from '../../components/Feedback';
 import { PageHeader } from '../../components/PageHeader';
 import { Panel } from '../../components/Panel';
 import { StatusBadge } from '../../components/StatusBadge';
-import { amountInWords, formatCode, formatDateTime, formatMoney, formatNumber } from '../../format';
+import { amountInWords, formatChannel, formatCode, formatDateTime, formatMoney, formatNumber } from '../../format';
 import { useApi } from '../../useApi';
 
 /** One transaction: what was requested, the outcome and reason, and every audit event recorded for it. */
@@ -60,7 +60,7 @@ export function TransactionDetailPage() {
             </dd>
             <dt>Debit account</dt><dd>{accountLink(t.sourceAccount)}</dd>
             <dt>Credit account</dt><dd>{accountLink(t.destinationAccount)}</dd>
-            <dt>Channel</dt><dd>{formatCode(t.channel)}</dd>
+            <dt>Channel</dt><dd>{formatChannel(t.channel)}</dd>
             <dt>Reason code</dt><dd>{formatCode(t.errorCategory)}</dd>
             <dt>Reason</dt><dd>{t.failureReason ?? '—'}</dd>
           </dl>

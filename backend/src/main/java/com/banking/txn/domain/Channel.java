@@ -5,5 +5,6 @@ public enum Channel {
     ATM,
     INTERNET,
     MOBILE,
+    UPI,
     BRANCH
 }

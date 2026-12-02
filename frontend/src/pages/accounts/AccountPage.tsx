@@ -11,7 +11,7 @@ import { Panel } from '../../components/Panel';
 import { StatusBadge } from '../../components/StatusBadge';
 import { Tabs } from '../../components/Tabs';
 import { TransactionTable } from '../../components/TransactionTable';
-import { daysAgo, formatCode, formatDate, formatDateTime, formatMoney, isoDate } from '../../format';
+import { daysAgo, formatChannel, formatCode, formatDate, formatDateTime, formatMoney, isoDate } from '../../format';
 import { ACCOUNT_STATUSES, type Account, type AccountStatement, type AccountStatus } from '../../types';
 import { useApi } from '../../useApi';
 
@@ -239,7 +239,7 @@ function StatementDocument({ statement: s }: { statement: AccountStatement }) {
           { header: 'Date / time', cell: (l) => formatDateTime(l.postedAt) },
           { header: 'Reference', cell: (l) => <span className="mono">{l.transactionId}</span> },
           { header: 'Description', cell: (l) => l.description },
-          { header: 'Channel', cell: (l) => formatCode(l.channel) },
+          { header: 'Channel', cell: (l) => formatChannel(l.channel) },
           { header: 'Debit', numeric: true, cell: (l) => (l.debit === null ? '' : formatMoney(l.debit)) },
           { header: 'Credit', numeric: true, cell: (l) => (l.credit === null ? '' : formatMoney(l.credit)) },
           { header: 'Balance', numeric: true, cell: (l) => formatMoney(l.balance) },

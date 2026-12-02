@@ -20,7 +20,9 @@ export function DashboardPage() {
   const overview = useApi(() => reports.overview(), []);
   const activity = useApi(() => reports.dailyActivity(DAYS), []);
   const channels = useApi(() => reports.channels(DAYS), []);
-  const failures = useApi(() => reports.failures(), []);
+  const isSupervisor = user?.role === 'SUPERVISOR';
+  // "Failures by reason" is report 2: supervisors only (the server refuses it to tellers).
+  const failures = useApi(() => (isSupervisor ? reports.failures() : Promise.resolve(null)), [isSupervisor]);
   const latest = useApi(() => transactions.list({ page: 0, size: 8 }), []);
 
   const refresh = () => [overview, activity, channels, failures, latest].forEach((s) => s.reload());
@@ -91,21 +93,23 @@ export function DashboardPage() {
             {channels.error && <ErrorMessage error={channels.error} onRetry={channels.reload} />}
             {channels.data && <ChannelChart data={channels.data} />}
           </Panel>
-          <Panel title="Exceptions by reason" flush actions={<Link to="/exceptions">View all</Link>}>
-            {failures.data && (
-              <DataTable
-                columns={[
-                  { header: 'Reason', cell: (f) => formatCode(f.errorCategory) },
-                  { header: 'Count', numeric: true, cell: (f) => formatNumber(f.transactions) },
-                  { header: 'Share', numeric: true, cell: (f) => `${formatNumber(f.pctOfAllFailures, 1)}%` },
-                ]}
-                rows={failures.data}
-                rowKey={(f) => `${f.status}-${f.errorCategory}`}
-                onRowClick={(f) => navigate(`/exceptions?category=${f.errorCategory}`)}
-                emptyText="No exceptions recorded."
-              />
-            )}
-          </Panel>
+          {isSupervisor && (
+            <Panel title="Exceptions by reason" flush actions={<Link to="/exceptions">View all</Link>}>
+              {failures.data && (
+                <DataTable
+                  columns={[
+                    { header: 'Reason', cell: (f) => formatCode(f.errorCategory) },
+                    { header: 'Count', numeric: true, cell: (f) => formatNumber(f.transactions) },
+                    { header: 'Share', numeric: true, cell: (f) => `${formatNumber(f.pctOfAllFailures, 1)}%` },
+                  ]}
+                  rows={failures.data}
+                  rowKey={(f) => `${f.status}-${f.errorCategory}`}
+                  onRowClick={(f) => navigate(`/exceptions?category=${f.errorCategory}`)}
+                  emptyText="No exceptions recorded."
+                />
+              )}
+            </Panel>
+          )}
         </div>
       </div>
     </>

@@ -1,5 +1,6 @@
 import { useNavigate, useParams } from 'react-router-dom';
 import { customers, reports } from '../../api';
+import { useAuth } from '../../auth';
 import { DataTable } from '../../components/DataTable';
 import { ErrorMessage, Loading } from '../../components/Feedback';
 import { PageHeader } from '../../components/PageHeader';
@@ -11,9 +12,16 @@ import { useApi } from '../../useApi';
 /** Customer 360 view: identity, every account they hold, and their latest transactions across accounts. */
 export function CustomerProfilePage() {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const isSupervisor = user?.role === 'SUPERVISOR';
   const customerId = Number(useParams().customerId);
   const profile = useApi(() => customers.profile(customerId), [customerId]);
-  const history = useApi(() => reports.customerHistory(customerId, 15), [customerId]);
+  // Cross-account history is report 5, which only supervisors may open. Tellers open an
+  // account from the list above to see its statement instead.
+  const history = useApi(
+    () => (isSupervisor ? reports.customerHistory(customerId, 15) : Promise.resolve(null)),
+    [customerId, isSupervisor],
+  );
 
   const crumbs = [
     { label: 'Customers', to: '/customers' },
@@ -39,9 +47,11 @@ export function CustomerProfilePage() {
         breadcrumb={crumbs}
         actions={
           <>
-            <button onClick={() => navigate(`/reports/customer-history?customer=${customer.customerId}`)}>
-              Full history
-            </button>
+            {isSupervisor && (
+              <button onClick={() => navigate(`/reports/customer-history?customer=${customer.customerId}`)}>
+                Full history
+              </button>
+            )}
             <button className="primary" onClick={() => navigate(`/accounts/open?customer=${customer.customerId}`)}>
               Open account
             </button>
@@ -85,34 +95,36 @@ export function CustomerProfilePage() {
         />
       </Panel>
 
-      <Panel title="Recent transactions" subtitle="all accounts of this customer" flush>
-        {history.error && <div style={{ padding: 14 }}><ErrorMessage error={history.error} onRetry={history.reload} /></div>}
-        {history.loading && !history.data && <Loading />}
-        {history.data && (
-          <DataTable
-            columns={[
-              { header: 'Date / time', cell: (h) => formatDateTime(h.createdAt) },
-              { header: 'Reference', cell: (h) => <span className="mono">{h.transactionId}</span> },
-              { header: 'Account', cell: (h) => <span className="mono">{h.accountId}</span> },
-              { header: 'Type', cell: (h) => formatCode(h.type) },
-              {
-                header: 'Debit', numeric: true,
-                cell: (h) => (h.direction === 'DEBIT' ? <span className="amount-debit">{formatMoney(h.amount)}</span> : ''),
-              },
-              {
-                header: 'Credit', numeric: true,
-                cell: (h) => (h.direction === 'CREDIT' ? <span className="amount-credit">{formatMoney(h.amount)}</span> : ''),
-              },
-              { header: 'Status', cell: (h) => <StatusBadge status={h.status} /> },
-            ]}
-            rows={history.data}
-            // A transfer between two accounts of the same customer appears twice (debit and credit).
-            rowKey={(h) => `${h.transactionId}-${h.accountId}-${h.direction}`}
-            onRowClick={(h) => navigate(`/transactions/${encodeURIComponent(h.transactionId)}`)}
-            emptyText="No transactions yet."
-          />
-        )}
-      </Panel>
+      {isSupervisor && (
+        <Panel title="Recent transactions" subtitle="all accounts of this customer" flush>
+          {history.error && <div style={{ padding: 14 }}><ErrorMessage error={history.error} onRetry={history.reload} /></div>}
+          {history.loading && !history.data && <Loading />}
+          {history.data && (
+            <DataTable
+              columns={[
+                { header: 'Date / time', cell: (h) => formatDateTime(h.createdAt) },
+                { header: 'Reference', cell: (h) => <span className="mono">{h.transactionId}</span> },
+                { header: 'Account', cell: (h) => <span className="mono">{h.accountId}</span> },
+                { header: 'Type', cell: (h) => formatCode(h.type) },
+                {
+                  header: 'Debit', numeric: true,
+                  cell: (h) => (h.direction === 'DEBIT' ? <span className="amount-debit">{formatMoney(h.amount)}</span> : ''),
+                },
+                {
+                  header: 'Credit', numeric: true,
+                  cell: (h) => (h.direction === 'CREDIT' ? <span className="amount-credit">{formatMoney(h.amount)}</span> : ''),
+                },
+                { header: 'Status', cell: (h) => <StatusBadge status={h.status} /> },
+              ]}
+              rows={history.data}
+              // A transfer between two accounts of the same customer appears twice (debit and credit).
+              rowKey={(h) => `${h.transactionId}-${h.accountId}-${h.direction}`}
+              onRowClick={(h) => navigate(`/transactions/${encodeURIComponent(h.transactionId)}`)}
+              emptyText="No transactions yet."
+            />
+          )}
+        </Panel>
+      )}
     </>
   );
 }

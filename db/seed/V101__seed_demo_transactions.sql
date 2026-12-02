@@ -31,7 +31,7 @@ WITH base AS (
            ((10000 + (n * 7919) % 90001) / 100.0)::NUMERIC(19,2)              AS amount,   -- 100.00 .. 1,000.00
            1 + (n * 37) % 1000                                                AS a,        -- main account number
            1 + (n * 113 + 7) % 1000                                           AS b,        -- transfer destination
-           (ARRAY['BRANCH', 'ATM', 'INTERNET', 'MOBILE'])[1 + (n * 7) % 4]    AS channel,
+           (ARRAY['BRANCH', 'ATM', 'INTERNET', 'MOBILE', 'UPI'])[1 + (n * 7) % 5] AS channel,
            -- one transaction about every 21.6 minutes, oldest first, ending now
            date_trunc('minute', now()) - make_interval(mins => (90 * 24 * 60 * (6000 - n)) / 6000) AS created_at
     FROM generate_series(1, 6000) AS g(n)

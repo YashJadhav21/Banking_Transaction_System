@@ -4,6 +4,8 @@ How the engine keeps balances correct under concurrency, never processes a trans
 
 ## 1. How one request flows
 
+Validation happens at two layers. The staff console runs a **validation gate** before its confirmation step (`validateTransaction` in `PostTransactionPage.tsx`): the account exists, the account is active, the amount is valid and within ₹1 crore, and the balance is sufficient. It only saves the teller a round trip. The server repeats every check, and it checks existence, status and balance on the **locked** row, because a balance shown in the browser can be out of date and other channels (ATM, UPI, mobile) never use this form.
+
 ```
 POST /api/transactions
    │

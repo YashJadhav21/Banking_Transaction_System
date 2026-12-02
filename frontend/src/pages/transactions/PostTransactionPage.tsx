@@ -9,11 +9,77 @@ import { PageHeader } from '../../components/PageHeader';
 import { Panel } from '../../components/Panel';
 import { StatusBadge } from '../../components/StatusBadge';
 import { Tabs } from '../../components/Tabs';
-import { amountInWords, formatCode, formatDateTime, formatMoney, newTransactionId } from '../../format';
+import { amountInWords, formatChannel, formatCode, formatDateTime, formatMoney, newTransactionId } from '../../format';
 import {
   CHANNELS, TRANSACTION_TYPES, type AccountSummary, type Channel, type TransactionRequest, type TransactionResult,
   type TransactionType,
 } from '../../types';
+
+/** Per-transaction limit, the same as TransactionValidator.MAX_AMOUNT on the server (1 crore). */
+export const MAX_AMOUNT = 10_000_000;
+
+/** What the teller entered, plus the accounts the AccountPicker found (null = not found yet). */
+export interface TransactionInput {
+  type: TransactionType;
+  source: string;
+  destination: string;
+  amount: string;
+  sourceAccount: AccountSummary | null;
+  destinationAccount: AccountSummary | null;
+}
+
+/**
+ * The front-end validation gate. It runs the same four checks as the server (account
+ * exists, account active, amount valid, balance sufficient) so the teller can fix mistakes
+ * before posting. Returns the problems found; an empty list means the form may be posted.
+ *
+ * The server still checks everything again under a row lock: the balance shown here may
+ * change between the lookup and the posting, and other channels do not use this form.
+ */
+export function validateTransaction(input: TransactionInput): string[] {
+  const found: string[] = [];
+  const needsSource = input.type !== 'DEPOSIT';
+  const needsDestination = input.type !== 'WITHDRAWAL';
+  const source = input.source.trim().toUpperCase();
+  const destination = input.destination.trim().toUpperCase();
+
+  if (needsSource) checkAccount(found, 'debit', source, input.sourceAccount);
+  if (needsDestination) checkAccount(found, 'credit', destination, input.destinationAccount);
+  if (input.type === 'TRANSFER' && source && source === destination) {
+    found.push('The two accounts of a transfer must be different.');
+  }
+
+  const amount = Number(input.amount);
+  const debitAccount = needsSource ? lookedUp(source, input.sourceAccount) : null;
+  if (!/^\d+(\.\d{1,2})?$/.test(input.amount.trim()) || amount <= 0) {
+    found.push('Amount must be a positive number with at most two decimals.');
+  } else if (amount > MAX_AMOUNT) {
+    found.push(`Amount cannot be more than ${formatMoney(MAX_AMOUNT)} in one transaction.`);
+  } else if (debitAccount && amount > debitAccount.balance) {
+    found.push(`Insufficient balance: the account to debit has ${formatMoney(debitAccount.balance)}.`);
+  }
+  return found;
+}
+
+/**
+ * The looked-up account if it belongs to the number now in the field. A different number
+ * means the lookup for the latest input has not finished yet, so it does not count.
+ */
+function lookedUp(accountId: string, account: AccountSummary | null): AccountSummary | null {
+  return account && account.accountId === accountId ? account : null;
+}
+
+/** Adds a problem if the account number is empty, was not found, or the account is not active. */
+function checkAccount(found: string[], side: 'debit' | 'credit', accountId: string, account: AccountSummary | null) {
+  const verified = lookedUp(accountId, account);
+  if (!accountId) {
+    found.push(`Enter the account to ${side}.`);
+  } else if (!verified) {
+    found.push(`The account to ${side} (${accountId}) was not found. Check the number and wait for the holder's name to appear.`);
+  } else if (verified.status !== 'ACTIVE') {
+    found.push(`The account to ${side} (${accountId}) is ${formatCode(verified.status).toLowerCase()}. A supervisor must reactivate it first.`);
+  }
+}
 
 const TITLES: Record<TransactionType, string> = {
   DEPOSIT: 'Cash deposit',
@@ -80,15 +146,7 @@ function PostTransactionForm({ type }: { type: TransactionType }) {
 
   function review(event: FormEvent) {
     event.preventDefault();
-    const found: string[] = [];
-    if (needsSource && !source.trim()) found.push('Enter the account to debit.');
-    if (needsDestination && !destination.trim()) found.push('Enter the account to credit.');
-    if (type === 'TRANSFER' && source.trim() && source.trim() === destination.trim()) {
-      found.push('The two accounts of a transfer must be different.');
-    }
-    if (!/^\d+(\.\d{1,2})?$/.test(amount.trim()) || amountValue <= 0) {
-      found.push('Amount must be a positive number with at most two decimals.');
-    }
+    const found = validateTransaction({ type, source, destination, amount, sourceAccount, destinationAccount });
     setProblems(found);
     setError(null);
     if (found.length === 0) setConfirming(true);
@@ -164,7 +222,7 @@ function PostTransactionForm({ type }: { type: TransactionType }) {
               <div className="field">
                 <label htmlFor="channel">Channel</label>
                 <select id="channel" value={channel} onChange={(e) => setChannel(e.target.value as Channel)}>
-                  {CHANNELS.map((c) => <option key={c} value={c}>{formatCode(c)}</option>)}
+                  {CHANNELS.map((c) => <option key={c} value={c}>{formatChannel(c)}</option>)}
                 </select>
               </div>
               <div className="field">
@@ -176,7 +234,7 @@ function PostTransactionForm({ type }: { type: TransactionType }) {
 
             {sourceAccount && amountValue > sourceAccount.balance && (
               <Message tone="warning">
-                The amount is more than the available balance ({formatMoney(sourceAccount.balance)}). The transaction will be rejected.
+                The amount is more than the available balance ({formatMoney(sourceAccount.balance)}).
               </Message>
             )}
 
@@ -203,7 +261,7 @@ function PostTransactionForm({ type }: { type: TransactionType }) {
             <dt>Reference</dt><dd className="mono">{reference}</dd>
             {needsSource && <><dt>Debit account</dt><dd><AccountLine id={source} account={sourceAccount} /></dd></>}
             {needsDestination && <><dt>Credit account</dt><dd><AccountLine id={destination} account={destinationAccount} /></dd></>}
-            <dt>Channel</dt><dd>{formatCode(channel)}</dd>
+            <dt>Channel</dt><dd>{formatChannel(channel)}</dd>
             <dt>Amount</dt><dd style={{ fontSize: 18 }}>{formatMoney(amountValue)}</dd>
           </dl>
           <div className="amount-words">{amountInWords(amountValue)}</div>
@@ -251,7 +309,7 @@ function ReceiptView({ receipt, postedBy, onNew }: { receipt: Receipt; postedBy:
             {request.destinationAccount && (
               <><dt>Credited account</dt><dd><AccountLine id={request.destinationAccount} account={receipt.to} /></dd></>
             )}
-            <dt>Channel</dt><dd>{formatCode(request.channel)}</dd>
+            <dt>Channel</dt><dd>{formatChannel(request.channel)}</dd>
             <dt>Amount</dt>
             <dd>
               <strong style={{ fontSize: 16 }}>{formatMoney(request.amount)}</strong>

@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { basicHeader, checkLogin, setCredentials, setUnauthorizedHandler } from './api';
+import { Message } from './components/Feedback';
 import type { StaffUser } from './types';
 
 /**
@@ -89,6 +90,23 @@ export function RequireLogin({ children }: { children: ReactNode }) {
   const location = useLocation();
   if (!user) {
     return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
+  }
+  return <>{children}</>;
+}
+
+/**
+ * Shows the page only to a supervisor (branch manager); a teller sees a short notice.
+ * This only hides the page: the server refuses the same data to tellers (HTTP 403).
+ */
+export function RequireSupervisor({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
+  if (user?.role !== 'SUPERVISOR') {
+    return (
+      <Message tone="warning">
+        <strong>Supervisors only.</strong> Management reports are available to supervisors.
+        Ask your branch manager if you need one of them.
+      </Message>
+    );
   }
   return <>{children}</>;
 }

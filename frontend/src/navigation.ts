@@ -14,6 +14,8 @@ export interface Module {
   prefixes: string[];
   menuTitle: string;
   menu: MenuItem[];
+  /** Only supervisors (branch managers) see this module. The server enforces the same rule. */
+  supervisorOnly?: boolean;
 }
 
 export const MODULES: Module[] = [
@@ -76,6 +78,7 @@ export const MODULES: Module[] = [
     to: '/reports/top-accounts',
     prefixes: ['/reports'],
     menuTitle: 'Reports',
+    supervisorOnly: true,
     menu: [
       { label: 'Top accounts by volume', to: '/reports/top-accounts' },
       { label: 'Failures by reason', to: '/reports/failures' },

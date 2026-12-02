@@ -1,6 +1,6 @@
 # ER Diagram
 
-Source of truth: [`db/migration/V1__create_schema.sql`](../db/migration/V1__create_schema.sql).
+Source of truth: [`db/migration/V1__create_schema.sql`](../db/migration/V1__create_schema.sql) [`V2__account_operations.sql`](../db/migration/V2__account_operations.sql) (account status history, account number sequence) and [`V3__add_upi_channel.sql`](../db/migration/V3__add_upi_channel.sql) (UPI added to `chk_transaction_channel`).
 
 ```mermaid
 erDiagram
@@ -9,6 +9,7 @@ erDiagram
     ACCOUNT  |o--o{ TRANSACTION : "destination of"
     TRANSACTION ||--o{ TRANSACTION_AUDIT : "audited by"
     TRANSACTION ||--o| FAILED_TRANSACTION : "fails with"
+    ACCOUNT  ||--o{ ACCOUNT_STATUS_HISTORY : "status changes"
 
     CUSTOMER {
         bigint      customer_id PK "identity"
@@ -35,7 +36,7 @@ erDiagram
         numeric     amount                   "> 0 unless REJECTED"
         varchar     source_account_id FK     "null for deposits"
         varchar     destination_account_id FK "null for withdrawals"
-        varchar     channel                  "ATM | INTERNET | MOBILE | BRANCH"
+        varchar     channel                  "ATM | INTERNET | MOBILE | UPI | BRANCH"
         varchar     status                   "PENDING | SUCCESS | FAILED | REJECTED"
         timestamptz created_at
         timestamptz completed_at
@@ -62,6 +63,16 @@ erDiagram
         jsonb       request_payload
         timestamptz failed_at
     }
+
+    ACCOUNT_STATUS_HISTORY {
+        bigint      history_id PK  "identity"
+        varchar     account_id FK
+        varchar     old_status     "ACTIVE / INACTIVE / CLOSED"
+        varchar     new_status     "differs from old_status"
+        varchar     reason         "not blank, max 200"
+        varchar     changed_by     "staff username"
+        timestamptz changed_at
+    }
 ```
 
 ## Key constraints
@@ -85,5 +96,6 @@ erDiagram
 | `idx_transaction_created_type` (covering) | Daily amount by type over a date range (report 3). |
 | `idx_failed_transaction_category` | Failures grouped by reason (report 2). |
 | `idx_transaction_audit_txn_created` | Full audit trail of one transaction, in order. |
+| `idx_account_status_history_acc` | Status history of one account, in time order (V2). |
 
-EXPLAIN ANALYZE evidence for these will be added in `db/explain/` during the performance phase.
+EXPLAIN ANALYZE evidence for these indexes is in [`sql-analysis.md`](sql-analysis.md) (script: [`db/explain/explain.sql`](../db/explain/explain.sql)).

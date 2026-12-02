@@ -4,12 +4,12 @@
 export type TransactionType = 'DEPOSIT' | 'WITHDRAWAL' | 'TRANSFER';
 export type TransactionStatus = 'SUCCESS' | 'REJECTED' | 'FAILED';
 export type AccountStatus = 'ACTIVE' | 'INACTIVE' | 'CLOSED';
-export type Channel = 'BRANCH' | 'ATM' | 'INTERNET' | 'MOBILE';
+export type Channel = 'BRANCH' | 'ATM' | 'INTERNET' | 'MOBILE' | 'UPI';
 
 export const TRANSACTION_TYPES: TransactionType[] = ['DEPOSIT', 'WITHDRAWAL', 'TRANSFER'];
 export const TRANSACTION_STATUSES: TransactionStatus[] = ['SUCCESS', 'REJECTED', 'FAILED'];
 export const ACCOUNT_STATUSES: AccountStatus[] = ['ACTIVE', 'INACTIVE', 'CLOSED'];
-export const CHANNELS: Channel[] = ['BRANCH', 'ATM', 'INTERNET', 'MOBILE'];
+export const CHANNELS: Channel[] = ['BRANCH', 'ATM', 'INTERNET', 'MOBILE', 'UPI'];
 
 /** Why a transaction was not processed. DUPLICATE_TRANSACTION is only ever a response, never stored. */
 export const ERROR_CATEGORIES = [
